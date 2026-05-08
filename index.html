@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>바른 자세 도우미</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin: 0;
+            padding: 20px;
+            background-color: #f0f0f0;
+        }
+        #container {
+            position: relative;
+            width: 640px; /* Standard webcam resolution width */
+            height: 480px; /* Standard webcam resolution height */
+            background-color: #333;
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        video, canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            transform: scaleX(-1); /* Mirror effect for webcam */
+        }
+        #warningMessage {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: rgba(255, 0, 0, 0.7);
+            color: white;
+            padding: 15px 25px;
+            border-radius: 8px;
+            font-size: 2em;
+            font-weight: bold;
+            display: none; /* Hidden by default */
+            z-index: 10;
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+    </style>
+</head>
+<body>
+    <h1>바른 자세 도우미</h1>
+    <div id="container">
+        <video id="webcamVideo" autoplay playsinline></video>
+        <canvas id="outputCanvas"></canvas>
+        <div id="warningMessage">자세가 흐트러졌습니다!</div>
+    </div>
+
+    <!-- TensorFlow.js and MediaPipe Pose dependencies -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-core"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-converter"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-webgl"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose"></script>
+
+    <script>
+        const videoElement = document.getElementById('webcamVideo');
+        const canvasElement = document.getElementById('outputCanvas');
+        const canvasCtx = canvasElement.getContext('2d');
+        const warningMessageElement = document.getElementById('warningMessage');
+
+        let detector;
+        let animationFrameId;
+
+        // 1. 웹캠 스트림 접근
+        async function setupWebcam() {
+            if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                    videoElement.srcObject = stream;
+                    return new Promise((resolve) => {
+                        videoElement.onloadedmetadata = () => {
+                            resolve(videoElement);
+                        };
+                    });
+                } catch (error) {
+                    console.error('웹캠 접근 에러:', error);
+                    alert('웹캠에 접근할 수 없습니다. 브라우저 설정에서 카메라 접근을 허용해 주세요.');
+                    return null;
+                }
+            } else {
+                alert('이 브라우저에서는 웹캠을 지원하지 않습니다.');
+                return null;
+            }
+        }
+
+        // 2. MediaPipe Pose 모델 로드
+        async function loadPoseDetector() {
+            await tf.setBackend('webgl'); // WebGL 백엔드 설정 (성능 최적화)
+            const model = poseDetection.SupportedModels.BlazePose;
+            const detectorConfig = {
+                runtime: 'tfjs', // 또는 'mediapipe'
+                modelType: 'full'
+            };
+            detector = await poseDetection.createDetector(model, detectorConfig);
+            console.log('Pose Detector 로드 완료.');
+        }
+
+        // 3. 비디오 프레임마다 Pose 추정 및 랜드마크 그리기
+        async function detectPose() {
+            if (!videoElement.paused && !videoElement.ended && detector) {
+                const poses = await detector.estimatePoses(videoElement, {
+                    flipHorizontal: false // 웹캠 미러링 때문에 videoElement에서 transform: scaleX(-1)를 사용하므로 뒤집기 비활성화
+                });
+
+                canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+                canvasCtx.drawImage(videoElement, 0, 0, canvasElement.width, canvasElement.height);
+
+                if (poses && poses.length > 0) {
+                    // 여기에 자세 분석 로직 추가 예정
+                    // 현재는 랜드마크 그리기만 수행
+                    drawResults(poses);
+                }
+
+                // 다음 프레임 요청
+                animationFrameId = requestAnimationFrame(detectPose);
+            }
+        }
+
+        // 랜드마크 및 연결선 그리기 (MediaPipe examples에서 차용)
+        function drawResults(poses) {
+            for (const pose of poses) {
+                drawKeypoints(pose.keypoints);
+                drawSkeleton(pose.keypoints);
+            }
+        }
+
+        function drawKeypoints(keypoints) {
+            const minConfidence = 0.3; // 랜드마크 표시 최소 신뢰도
+            for (const keypoint of keypoints) {
+                if (keypoint.score < minConfidence) continue;
+
+                canvasCtx.beginPath();
+                canvasCtx.arc(keypoint.x, keypoint.y, 5, 0, 2 * Math.PI);
+                canvasCtx.fillStyle = 'red';
+                canvasCtx.fill();
+            }
+        }
+
+        function drawSkeleton(keypoints) {
+            const minConfidence = 0.3;
+            const connections = poseDetection.util.get // You might need to import 'util' or define connections manually
+                // Common MediaPipe Pose connections (simplified for brevity, actual utility needed)
+                // This part needs a proper utility function or hardcoded connections
+                // For now, let's just draw some basic connections if keypoints are available
+                // e.g., nose to left_ear, left_ear to left_shoulder
+                ;
+
+            // Common MediaPipe Pose connections (simplified for brevity, actual utility needed)
+            const predefinedConnections = [
+                ['nose', 'left_eye_inner'], ['left_eye_inner', 'left_eye'],
+                ['left_eye', 'left_eye_outer'], ['left_eye_outer', 'left_ear'],
+                ['nose', 'right_eye_inner'], ['right_eye_inner', 'right_eye'],
+                ['right_eye', 'right_eye_outer'], ['right_eye_outer', 'right_ear'],
+                ['mouth_left', 'mouth_right'],
+                ['left_shoulder', 'right_shoulder'],
+                ['left_shoulder', 'left_elbow'], ['left_elbow', 'left_wrist'],
+                ['right_shoulder', 'right_elbow'], ['right_elbow', 'right_wrist'],
+                ['left_shoulder', 'left_hip'], ['right_shoulder', 'right_hip'],
+                ['left_hip', 'right_hip'],
+                ['left_hip', 'left_knee'], ['left_knee', 'left_ankle'],
+                ['right_hip', 'right_knee'], ['right_knee', 'right_ankle']
+            ];
+            const getKeypointByName = (keypoints, name) => keypoints.find(k => k.name === name);
+
+            canvasCtx.strokeStyle = 'green';
+            canvasCtx.lineWidth = 2;
+
+            for (const connection of predefinedConnections) {
+                const kp1 = getKeypointByName(keypoints, connection[0]);
+                const kp2 = getKeypointByName(keypoints, connection[1]);
+
+                if (kp1 && kp2 && kp1.score > minConfidence && kp2.score > minConfidence) {
+                    canvasCtx.beginPath();
+                    canvasCtx.moveTo(kp1.x, kp1.y);
+                    canvasCtx.lineTo(kp2.x, kp2.y);
+                    canvasCtx.stroke();
+                }
+            }
+        }
+
+        function getKeypointByName(keypoints, name) {
+            return keypoints.find(k => k.name === name && k.score > 0.3); // Debug: Temporarily lower confidence threshold to 0.3
+        }
+
+        // 자세 분석 함수
+        function analyzePosture(keypoints) {
+            // 디버깅을 위한 초기 로그: 모든 키포인트 출력
+            console.log("--- All Detected Keypoints (analyzePosture start) ---");
+            keypoints.forEach(kp => {
+                console.log(`${kp.name}: x=${kp.x.toFixed(0)}, y=${kp.y.toFixed(0)}, score=${kp.score.toFixed(2)}`);
+            });
+
+            const nose = getKeypointByName(keypoints, 'nose');
+            const leftEar = getKeypointByName(keypoints, 'left_ear');
+            const rightEar = getKeypointByName(keypoints, 'right_ear');
+            const leftShoulder = getKeypointByName(keypoints, 'left_shoulder');
+            const rightShoulder = getKeypointByName(keypoints, 'right_shoulder');
+
+            let detectedSlouching = false;
+            let detectedChinPropped = false;
+
+            // Helper to calculate Euclidean distance between two points
+            const distance = (p1, p2) => Math.sqrt(Math.pow(p1.x - p2.x, 2) + Math.pow(p1.y - p2.y, 2));
+
+            if (nose && leftEar && rightEar && leftShoulder && rightShoulder) {
+                console.log("Essential head and shoulder keypoints detected with sufficient confidence.");
+                // --- 1. 구부정한 자세 감지 로직 ---
+                const shoulderMidY = (leftShoulder.y + rightShoulder.y) / 2;
+                const headMidY = (nose.y + leftEar.y + rightEar.y) / 3;
+                const slouchThreshold = canvasElement.height * 0.10;
+
+                if (headMidY > shoulderMidY + slouchThreshold) {
+                    detectedSlouching = true;
+                }
+
+                // --- 2. 턱 괴기 자세 감지 로직 ---
+                const leftWrist = getKeypointByName(keypoints, 'left_wrist');
+                const rightWrist = getKeypointByName(keypoints, 'right_wrist');
+                const leftElbow = getKeypointByName(keypoints, 'left_elbow');
+                const rightElbow = getKeypointByName(keypoints, 'right_elbow');
+                const mouthLeft = getKeypointByName(keypoints, 'mouth_left');
+                const mouthRight = getKeypointByName(keypoints, 'mouth_right');
+
+                if (mouthLeft && mouthRight) {
+                    const faceCenterX = (nose.x + mouthLeft.x + mouthRight.x) / 3;
+                    const faceCenterY = (nose.y + mouthLeft.y + mouthRight.y) / 3;
+                    const faceWidth = distance(leftEar, rightEar);
+                    const chinPropDistanceThreshold = faceWidth * 0.6; // 이 임계값도 튜닝 필요
+
+                    // 디버깅을 위한 로그 추가
+                    console.log(`--- Chin Prop Debug ---`);
+                    console.log(`Face Center: (${faceCenterX.toFixed(0)}, ${faceCenterY.toFixed(0)})`);
+                    console.log(`Face Width (Ear-to-Ear): ${faceWidth.toFixed(0)}`);
+                    console.log(`Chin Prop Threshold: ${chinPropDistanceThreshold.toFixed(0)}`);
+
+                    const checkWristElbow = (kp, name, thresholdMultiplier = 1) => {
+                        if (kp) {
+                            const dist = distance({x: faceCenterX, y: faceCenterY}, kp);
+                            console.log(`${name} (${kp.x.toFixed(0)}, ${kp.y.toFixed(0)}) score: ${kp.score.toFixed(2)} distance to face: ${dist.toFixed(0)}`);
+                            if (dist < chinPropDistanceThreshold * thresholdMultiplier) {
+                                detectedChinPropped = true;
+                            }
+                        } else {
+                            console.log(`${name} not detected or low confidence.`);
+                        }
+                    };
+
+                    checkWristElbow(leftWrist, 'Left Wrist');
+                    checkWristElbow(rightWrist, 'Right Wrist');
+                    checkWristElbow(leftElbow, 'Left Elbow', 0.8); // Elbow might be further away
+                    checkWristElbow(rightElbow, 'Right Elbow', 0.8);
+
+                    if (detectedChinPropped) {
+                        console.log('Chin propping detected (post-check)');
+                    }
+                } // Closes if (mouthLeft && mouthRight)
+            } // Closes if (nose && leftEar && rightEar && leftShoulder && rightShoulder)
+
+            const now = Date.now();
+
+            // 구부정한 자세 감지 및 경고 로직
+            if (detectedSlouching) {
+                if (slouchStartTime === 0) { // 첫 감지
+                    slouchStartTime = now;
+                }
+                if (!slouchWarningActive && (now - slouchStartTime > postureDurationThreshold)) {
+                    showWarning('구부정한 자세입니다! 바른 자세를 취하세요!');
+                    slouchWarningActive = true;
+                    // 다른 경고가 활성화되어 있으면 비활성화 (동시 경고 방지)
+                    chinPropStartTime = 0;
+                    chinPropWarningActive = false;
+                }
+            } else { // 구부정한 자세 아님
+                slouchStartTime = 0;
+                slouchWarningActive = false;
+            }
+
+            // 턱 괴기 자세 감지 및 경고 로직
+            if (detectedChinPropped) {
+                if (chinPropStartTime === 0) { // 첫 감지
+                    chinPropStartTime = now;
+                }
+                if (!chinPropWarningActive && (now - chinPropStartTime > postureDurationThreshold)) {
+                    showWarning('턱을 괴지 마세요! 바른 자세를 취하세요!');
+                    chinPropWarningActive = true;
+                    // 다른 경고가 활성화되어 있으면 비활성화
+                    slouchStartTime = 0;
+                    slouchWarningActive = false;
+                }
+            } else { // 턱 괴는 자세 아님
+                chinPropStartTime = 0;
+                chinPropWarningActive = false;
+            }
+
+            // 모든 나쁜 자세가 감지되지 않았고, 활성화된 경고도 없는 경우 경고창 숨기기
+            if (!detectedSlouching && !detectedChinPropped && !slouchWarningActive && !chinPropWarningActive) {
+                warningMessageElement.style.display = 'none';
+            }
+        }
+
+        // 경고 메시지 표시 및 음성 피드백을 처리하는 헬퍼 함수
+        function showWarning(message) {
+            warningMessageElement.textContent = message;
+            warningMessageElement.style.display = 'block';
+
+            const now = Date.now();
+            if (now - lastWarningTime > warningCooldown) {
+                const utterance = new SpeechSynthesisUtterance(message);
+                utterance.lang = 'ko-KR';
+                speechSynthesis.speak(utterance);
+                lastWarningTime = now;
+            }
+        }
+
+        // 전역 변수 또는 스크립트 상단에 추가
+        let lastWarningTime = 0;
+        const warningCooldown = 5000; // 5초 쿨다운
+
+        // 자세 지속 시간 감지를 위한 변수
+        let slouchStartTime = 0;
+        let chinPropStartTime = 0;
+        let slouchWarningActive = false; // 현재 구부정한 자세 경고가 활성 상태인지
+        let chinPropWarningActive = false; // 현재 턱 괴기 경고가 활성 상태인지
+        const postureDurationThreshold = 3000; // 3초 (밀리초) 동안 나쁜 자세가 지속되어야 경고
+
+        // 초기화 함수
+        async function init() {
+            const video = await setupWebcam();
+            if (video) {
+                // Video dimensions need to be set for canvas to match
+                canvasElement.width = video.videoWidth;
+                canvasElement.height = video.videoHeight;
+                videoElement.width = video.videoWidth;
+                videoElement.height = video.videoHeight;
+
+                await loadPoseDetector();
+                detectPose(); // 자세 감지 시작
+            }
+        }
+
+        init();
+    </script>
+</body>
+</html>
